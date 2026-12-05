@@ -15,13 +15,21 @@ import { readySheetCodes, type ReadySheetCode } from './readySheetCodes'
  * Elas são fichas normais do app (mesmo schema, mesmo motor de cálculo), só
  * que marcadas com `referenceId`. A semeadura só cria o que ainda não existe:
  * se o jogador alterou uma ficha pronta, a alteração é preservada.
+ *
+ * Erros em uma ficha não impedem as demais de serem semeadas.
  */
 export async function ensureReadySheets(): Promise<void> {
+  const errors: string[] = []
+
   for (const sheet of referenceSheets) {
     const id = referenceRecordId(sheet.id)
     const existing = await getCharacter(id)
     if (existing) continue
-    await persist(sheet)
+    try {
+      await persist(sheet)
+    } catch (cause) {
+      errors.push(`${sheet.name}: ${cause instanceof Error ? cause.message : String(cause)}`)
+    }
   }
 
   for (const entry of readySheetCodes) {
@@ -29,7 +37,15 @@ export async function ensureReadySheets(): Promise<void> {
     const id = referenceRecordId(referenceId)
     const existing = await getCharacter(id)
     if (existing) continue
-    await persistCode(entry, referenceId, id)
+    try {
+      await persistCode(entry, referenceId, id)
+    } catch (cause) {
+      errors.push(`${entry.id}: ${cause instanceof Error ? cause.message : String(cause)}`)
+    }
+  }
+
+  if (errors.length > 0) {
+    throw new Error(`Algumas fichas prontas não puderam ser importadas:\n${errors.join('\n')}`)
   }
 }
 

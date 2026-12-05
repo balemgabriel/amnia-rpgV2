@@ -39,17 +39,23 @@ export function ReadySheetsPage({
     let cancelled = false
 
     async function load() {
+      let seedError: string | null = null
       try {
         await ensureReadySheets()
-        if (!cancelled) await refresh()
       } catch (cause) {
-        if (!cancelled) {
-          setError(
-            cause instanceof Error ? cause.message : 'Não foi possível carregar as fichas prontas.',
-          )
-          setLoading(false)
+        seedError = cause instanceof Error ? cause.message : 'Não foi possível carregar as fichas prontas.'
+      }
+      if (cancelled) return
+      try {
+        await refresh()
+      } catch (cause) {
+        if (!seedError) {
+          seedError = cause instanceof Error ? cause.message : 'Não foi possível carregar as fichas prontas.'
         }
       }
+      if (cancelled) return
+      if (seedError) setError(seedError)
+      setLoading(false)
     }
 
     void load()
