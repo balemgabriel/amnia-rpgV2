@@ -33,7 +33,7 @@ import {
   findLineage,
   findLineageTrait,
   findSublineage,
-  lineageTraits,
+  findTraitById,
   selectedPathOption,
 } from '@/rules/lineages'
 import {
@@ -229,7 +229,10 @@ export function SheetView({
   const caste = findCaste(lineage, character.casteId)
   const pathOption = selectedPathOption(lineage, character.ancestryTraits)
   const traitIds = [...character.ancestryTraits, ...character.negativeTraits]
-  const racialTraits = lineageTraits(lineage).filter((trait) => traitIds.includes(trait.id))
+  const racialTraits = traitIds
+    .map((id) => findTraitById(id, character.ancestryId))
+    .filter((trait): trait is NonNullable<typeof trait> => trait !== null)
+    .filter((trait, index, list) => list.findIndex((item) => item.id === trait.id) === index)
   const classDef = classes.find((item) => item.id === character.classId)
   const ability = classDef?.coreAbilities.find((item) => item.id === character.classAbilityId)
   const abilityIndex =

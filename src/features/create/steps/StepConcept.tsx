@@ -11,9 +11,12 @@ import {
 } from '@/rules/data'
 import { ancestryColor, lineageColor, withAlpha } from '@/rules/lineageColors'
 import {
+  canCrossLineageTraits,
+  crossLineageSourceAncestries,
   findCaste,
   findLineage,
   findSublineage,
+  findTraitById,
   groupedLineages,
   lineageTraits,
   selectedPathOption,
@@ -37,14 +40,34 @@ export function StepConcept() {
   const [collapsedId, setCollapsedId] = useState<string | null>(null)
   /** Linhagem bloqueada pode ser aberta só para leitura, sem ser escolhida. */
   const [previewId, setPreviewId] = useState<string | null>(null)
+  /** Fonte opcional para comprar traços de outra linhagem/ancestralidade permitida. */
+  const [extraAncestryId, setExtraAncestryId] = useState<string | null>(null)
+  const [extraSublineageId, setExtraSublineageId] = useState<string | null>(null)
 
   const allTraits: Trait[] = lineageTraits(lineage)
 
   const selectedIds = new Set([...character.ancestryTraits, ...character.negativeTraits])
-  const spent = allTraits
-    .filter((trait) => selectedIds.has(trait.id))
-    .reduce((sum, trait) => sum + trait.cost, 0)
+  const spent = [...selectedIds].reduce((sum, id) => {
+    const trait = findTraitById(id, character.ancestryId)
+    return sum + (trait?.cost ?? 0)
+  }, 0)
   const available = creationBudget.ancestryPoints - spent
+
+  const crossAllowed = canCrossLineageTraits(character.ancestryId)
+  const crossSources = crossLineageSourceAncestries(character.ancestryId)
+  const safeExtraAncestryId =
+    extraAncestryId && crossSources.some((item) => item.id === extraAncestryId)
+      ? extraAncestryId
+      : crossAllowed
+        ? (character.ancestryId ?? null)
+        : null
+  const extraAncestry = findLineage(safeExtraAncestryId)
+  const safeExtraSublineageId =
+    extraAncestry && extraSublineageId && extraAncestry.lineages.some((item) => item.id === extraSublineageId)
+      ? extraSublineageId
+      : null
+  const extraSublineage = findSublineage(extraAncestry, safeExtraSublineageId)
+  const ownTraitIds = new Set(allTraits.map((trait) => trait.id))
 
   function chooseAncestry(id: string) {
     if (character.ancestryId === id) return
@@ -58,6 +81,8 @@ export function StepConcept() {
     })
     setCollapsedId(null)
     setPreviewId(null)
+    setExtraAncestryId(null)
+    setExtraSublineageId(null)
   }
 
   function chooseCaste(id: string) {
@@ -403,6 +428,35 @@ export function StepConcept() {
                   onToggleTrait={toggleTrait}
                 />
               )}
+
+              {lineage && crossAllowed ? (
+                <CrossLineageCard
+                  currentAncestry={lineage}
+                  currentSublineageId={character.sublineageId}
+                  sources={crossSources}
+                  sourceAncestry={extraAncestry}
+                  sourceSublineage={extraSublineage}
+                  sourceAncestryId={safeExtraAncestryId}
+                  sourceSublineageId={safeExtraSublineageId}
+                  selectedIds={selectedIds}
+                  available={available}
+                  ownTraitIds={ownTraitIds}
+                  onChooseAncestry={(id) => {
+                    setExtraAncestryId(id)
+                    setExtraSublineageId(null)
+                  }}
+                  onChooseSublineage={(id) =>
+                    setExtraSublineageId((current) => (current === id ? null : id))
+                  }
+                  onToggleTrait={toggleTrait}
+                />
+              ) : lineage && !crossAllowed ? (
+                <Card>
+                  <Callout>
+                    {lineage.name} não pode pegar traços de outra linhagem.
+                  </Callout>
+                </Card>
+              ) : null}
             </div>
           </div>
         </div>
@@ -614,6 +668,204 @@ function SublineageItem({
         </div>
       ) : null}
     </li>
+  )
+}
+
+function CrossLineageCard({
+  currentAncestry,
+  currentSublineageId,
+  sources,
+  sourceAncestry,
+  sourceSublineage,
+  sourceAncestryId,
+  sourceSublineageId,
+  selectedIds,
+  available,
+  ownTraitIds,
+  onChooseAncestry,
+  onChooseSublineage,
+  onToggleTrait,
+}: {
+  currentAncestry: Lineage
+  currentSublineageId: string | null
+  sources: Lineage[]
+  sourceAncestry: Lineage | null
+  sourceSublineage: SubLineage | null
+  sourceAncestryId: string | null
+  sourceSublineageId: string | null
+  selectedIds: Set<string>
+  available: number
+  ownTraitIds: Set<string>
+  onChooseAncestry: (id: string) => void
+  onChooseSublineage: (id: string) => void
+  onToggleTrait: (trait: Trait) => void
+}) {
+  const sameAncestry = sourceAncestry?.id === currentAncestry.id
+  const sublineages = (sourceAncestry?.lineages ?? []).filter(
+    (item) => !(sameAncestry && item.id === currentSublineageId),
+  )
+  const visibleTraits = (sourceSublineage?.traits ?? []).filter((trait) => {
+    if (selectedIds.has(trait.id)) return true
+    if (sameAncestry) return true
+    return !ownTraitIds.has(trait.id)
+  })
+  const hiddenCount = (sourceSublineage?.traits.length ?? 0) - visibleTraits.length
+
+  return (
+    <Card className="space-y-4">
+      <div>
+        <h4 className="font-display text-lg tracking-wide">Traços de outra linhagem</h4>
+        <p className="text-xs text-ink-soft">
+          Opcional. Você pode gastar pontos de ancestralidade em traços de outra linhagem permitida.
+        </p>
+      </div>
+
+      <div className="space-y-2">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-soft">
+          Ancestralidade de origem
+        </p>
+        <div className="flex flex-wrap gap-2">
+          {sources.map((item) => {
+            const color = ancestryColor(item.id)
+            const active = sourceAncestryId === item.id
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => onChooseAncestry(item.id)}
+                style={
+                  color
+                    ? {
+                        borderColor: active ? color : withAlpha(color, 0.45),
+                        backgroundColor: active ? withAlpha(color, 0.1) : undefined,
+                      }
+                    : undefined
+                }
+                className={cn(
+                  'inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-sm transition',
+                  active
+                    ? 'text-ink'
+                    : 'border-ink/15 text-ink-soft hover:border-ink/30 hover:text-ink',
+                )}
+              >
+                <span
+                  aria-hidden
+                  className="size-2 shrink-0 rounded-full border border-ink/20"
+                  style={{ backgroundColor: color ?? 'transparent' }}
+                />
+                {item.name}
+              </button>
+            )
+          })}
+        </div>
+      </div>
+
+      {sourceAncestry ? (
+        <>
+          {!sameAncestry ? (
+            <>
+              <TraitList
+                title={`Traços raciais de ${sourceAncestry.name}`}
+                hint="Usa os mesmos pontos de ancestralidade."
+                traits={sourceAncestry.racialTraits.filter((trait) => selectedIds.has(trait.id) || !ownTraitIds.has(trait.id))}
+                selectedIds={selectedIds}
+                available={available}
+                color={ancestryColor(sourceAncestry.id)}
+                onToggle={onToggleTrait}
+              />
+              <TraitList
+                title={`Traços negativos de ${sourceAncestry.name}`}
+                hint="Comprar um traço negativo devolve pontos de ancestralidade."
+                traits={sourceAncestry.negativeTraits.filter((trait) => selectedIds.has(trait.id) || !ownTraitIds.has(trait.id))}
+                selectedIds={selectedIds}
+                available={available}
+                color={ancestryColor(sourceAncestry.id)}
+                onToggle={onToggleTrait}
+              />
+            </>
+          ) : null}
+
+          {sublineages.length === 0 ? (
+            sameAncestry ? <Callout>{sourceAncestry.name} não tem outras linhagens disponíveis para esta escolha.</Callout> : null
+          ) : (
+            <div className="space-y-2">
+              <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-soft">
+                Linhagem de origem
+              </p>
+              <ul className="space-y-2">
+                {sublineages.map((item) => {
+                  const active = sourceSublineageId === item.id
+                  const color = lineageColor(item.id) ?? ancestryColor(sourceAncestry.id)
+                  return (
+                    <li key={item.id}>
+                      <button
+                        type="button"
+                        onClick={() => onChooseSublineage(item.id)}
+                        aria-expanded={active}
+                        style={
+                          color
+                            ? {
+                                borderColor: active ? color : withAlpha(color, 0.45),
+                                backgroundColor: active ? withAlpha(color, 0.1) : undefined,
+                              }
+                            : undefined
+                        }
+                        className={cn(
+                          'flex w-full items-center gap-2 rounded-md border px-3 py-2 text-left text-sm transition',
+                          active
+                            ? 'text-ink'
+                            : 'border-ink/15 text-ink-soft hover:border-ink/30 hover:text-ink',
+                        )}
+                      >
+                        <span
+                          aria-hidden
+                          className="size-2 shrink-0 rounded-full border border-ink/20"
+                          style={{ backgroundColor: color ?? 'transparent' }}
+                        />
+                        <span className="flex-1 font-medium">{item.name}</span>
+                        <span className="text-[11px] tabular-nums text-ink-soft">
+                          {item.traits.length} {item.traits.length === 1 ? 'traço' : 'traços'}
+                        </span>
+                        <span
+                          aria-hidden
+                          className={cn('text-xs text-ink-soft transition-transform', active && 'rotate-90')}
+                        >
+                          ▶
+                        </span>
+                      </button>
+
+                      {active ? (
+                        <div className="mt-2 space-y-2 border-l border-ink/10 pl-3">
+                          {item.description ? (
+                            <p className="text-xs leading-relaxed text-ink-soft">{item.description}</p>
+                          ) : null}
+                          <TraitList
+                            title={`Traços de ${item.name}`}
+                            hint="Usa os mesmos pontos de ancestralidade."
+                            traits={visibleTraits}
+                            selectedIds={selectedIds}
+                            available={available}
+                            color={color}
+                            onToggle={onToggleTrait}
+                          />
+                          {hiddenCount > 0 ? (
+                            <p className="text-xs text-ink-soft">
+                              {hiddenCount} {hiddenCount === 1 ? 'traço oculto' : 'traços ocultos'} por conflito de ID com a ancestralidade atual.
+                            </p>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )}
+        </>
+      ) : (
+        <Callout>Escolha uma ancestralidade de origem para ver as linhagens disponíveis.</Callout>
+      )}
+    </Card>
   )
 }
 

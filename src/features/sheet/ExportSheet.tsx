@@ -29,7 +29,7 @@ import {
   findLineage,
   findLineageTrait,
   findSublineage,
-  lineageTraits,
+  findTraitById,
   selectedPathOption,
 } from '@/rules/lineages'
 import { runeById, runeName } from '@/rules/runes'
@@ -134,9 +134,11 @@ export function ExportSheet({
     lineageColor(character.sublineageId) ?? ancestryColor(character.ancestryId) ?? '#5c5044'
   const classTint = classDef ? (classTone(classDef.id) ?? '#5c5044') : '#5c5044'
 
-  const traitPool = lineageTraits(lineage)
   const traitIds = [...character.ancestryTraits, ...character.negativeTraits]
-  const traits = traitPool.filter((trait) => traitIds.includes(trait.id))
+  const traits = traitIds
+    .map((id) => findTraitById(id, character.ancestryId))
+    .filter((trait): trait is NonNullable<typeof trait> => trait !== null)
+    .filter((trait, index, list) => list.findIndex((item) => item.id === trait.id) === index)
   const runeGrantList = runeGrants(traitIds)
 
   const sortedInventory = [...character.inventory].sort(

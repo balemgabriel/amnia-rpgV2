@@ -1,10 +1,42 @@
 import { lineages } from './data'
 import type { Caste, Lineage, LineageGroup, SubLineage, Trait } from './data/types'
 
+const CROSS_BLOCKED = new Set(['skaraeb', 'lirizatl'])
+const OGROIDE_CROSS = new Set(['orcs', 'goblin', 'troll'])
+
 /** Localiza uma ancestralidade pelo id. */
 export function findLineage(id?: string | null): Lineage | null {
   if (!id) return null
   return lineages.find((item) => item.id === id) ?? null
+}
+
+/** Se a ancestralidade pode comprar traços de outra linhagem/ancestralidade. */
+export function canCrossLineageTraits(ancestryId?: string | null): boolean {
+  if (!ancestryId) return false
+  return !CROSS_BLOCKED.has(ancestryId)
+}
+
+/** Ancestralidades cujas linhagens podem ser fonte de traços cruzados. */
+export function crossLineageSourceAncestries(ancestryId?: string | null): Lineage[] {
+  if (!ancestryId || !canCrossLineageTraits(ancestryId)) return []
+  if (OGROIDE_CROSS.has(ancestryId)) {
+    return lineages.filter((lineage) => OGROIDE_CROSS.has(lineage.id))
+  }
+  return lineages.filter((lineage) => !CROSS_BLOCKED.has(lineage.id) && !OGROIDE_CROSS.has(lineage.id))
+}
+
+/** Resolve um traço pelo id, preferindo a ancestralidade informada (evita colisões de id). */
+export function findTraitById(id: string, preferredAncestryId?: string | null): Trait | null {
+  if (preferredAncestryId) {
+    const preferred = findLineage(preferredAncestryId)
+    const hit = lineageTraits(preferred).find((trait) => trait.id === id)
+    if (hit) return hit
+  }
+  for (const lineage of lineages) {
+    const hit = lineageTraits(lineage).find((trait) => trait.id === id)
+    if (hit) return hit
+  }
+  return null
 }
 
 /** Localiza uma linhagem (sub-ramificação) dentro da ancestralidade. */
